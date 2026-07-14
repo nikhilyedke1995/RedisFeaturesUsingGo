@@ -1,51 +1,56 @@
-# Redis Insight service with name 'redisinsight-service'
 apiVersion: v1
 kind: Service
 metadata:
-  name: redisinsight-service       # name should not be 'redisinsight'
-                                   # since the service creates
-                                   # environment variables that
-                                   # conflicts with redisinsight
-                                   # application's environment
-                                   # variables `RI_APP_HOST` and
-                                   # `RI_APP_PORT`
-spec:
-  type: LoadBalancer
-  ports:
-    - port: 80
-      targetPort: 5540
-  selector:
-    app: redisinsight
----
-# Redis Insight deployment with name 'redisinsight'
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: redisinsight #deployment name
   labels:
-    app: redisinsight #deployment label
+    name: redis
+  name: redis
 spec:
-  replicas: 1 #a single replica pod
+  ports:
+    - port: 6379
+      name: client
+      targetPort: 6379
+  selector:
+    app: redis
+  clusterIP: None
+---
+
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: redis
+spec:
+  serviceName: redis
+  replicas: 1
   selector:
     matchLabels:
-      app: redisinsight #which pods is the deployment managing, as defined by the pod template
-  template: #pod template
+      app: redis
+  template:
     metadata:
       labels:
-        app: redisinsight #label for pod/s
+        app: redis
     spec:
       containers:
-
-      - name:  redisinsight #Container name (DNS_LABEL, unique)
-        image: redis/redisinsight:latest #repo/image
-        imagePullPolicy: IfNotPresent #Installs the latest Redis Insight version
-        volumeMounts:
-        - name: redisinsight #Pod volumes to mount into the container's filesystem. Cannot be updated.
-          mountPath: /data
-        ports:
-        - containerPort: 5540 #exposed container port and protocol
-          protocol: TCP
-      volumes:
-      - name: redisinsight
-        emptyDir: {} # node-ephemeral volume https://kubernetes.io/docs/concepts/storage/volumes/#emptydir
-
+        - image: redis:7.0.4-alpine
+          name: redis
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 6379
+              name: client
+          volumeMounts:
+            - name: datadir
+              mountPath: /data
+          
+          startupProbe:
+            tcpSocket:
+              port: 6379
+            periodSeconds: 2
+            failureThreshold: 30
+      restartPolicy: Always
+  volumeClaimTemplates:
+    - metadata:
+        name: datadir
+      spec:
+        accessModes: [ "ReadWriteOnce" ]
+        resources:
+          requests:
+            storage: 250Mi
